@@ -43,6 +43,9 @@
 <img src="images/streamlit_detect.png"></img>
 <br>
 
+<img src="images/streamlit_upload.png"></img>
+<br>
+
 ---
 
 ## 🛠️ Tool & Technologies
