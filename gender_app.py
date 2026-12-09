@@ -44,7 +44,21 @@ def load_models():
     if not os.path.exists(caffemodel_path):
         urllib.request.urlretrieve(caffemodel_url, caffemodel_path)
 
-    net = cv2.dnn.readNetFromCaffe(prototxt_path, caffemodel_path)
+    # Load OpenCV DNN face detector with safe fallback to Haar Cascade
+    detector_type = "dnn"
+    detector = None
+    if hasattr(cv2, "dnn") and hasattr(cv2.dnn, "readNetFromCaffe"):
+        detector = cv2.dnn.readNetFromCaffe(prototxt_path, caffemodel_path)
+    elif hasattr(cv2, "dnn") and hasattr(cv2.dnn, "readNet"):
+        try:
+            detector = cv2.dnn.readNet(caffemodel_path, prototxt_path)
+        except Exception:
+            detector = None
+
+    if detector is None:
+        detector_type = "haar"
+        cascade_path = os.path.join(cv2.data.haarcascades, "haarcascade_frontalface_default.xml")
+        detector = cv2.CascadeClassifier(cascade_path)
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = models.mobilenet_v2(weights=None)
@@ -58,11 +72,11 @@ def load_models():
     model.to(device)
     model.eval()
 
-    return net, model, device
+    return detector_type, detector, model, device
 
 
 try:
-    net, gender_model, device = load_models()
+    detector_type, face_detector, gender_model, device = load_models()
 except FileNotFoundError:
     st.error("ไม่พบไฟล์ 'men_women_mobilenet.pth' กรุณาตรวจสอบโฟลเดอร์โปรเจกต์")
     st.stop()
@@ -92,30 +106,48 @@ def predict_gender(face_rgb, model, transform, device):
     return men_prob
 
 
+def detect_face_boxes(frame, face_conf_threshold=0.6):
+    h, w = frame.shape[:2]
+    boxes = []
+
+    if detector_type == "dnn":
+        blob = cv2.dnn.blobFromImage(
+            cv2.resize(frame, (300, 300)),
+            1.0,
+            (300, 300),
+            (104.0, 177.0, 123.0),
+        )
+        face_detector.setInput(blob)
+        detections = face_detector.forward()
+        for i in range(detections.shape[2]):
+            confidence = float(detections[0, 0, i, 2])
+            if confidence > face_conf_threshold:
+                box = detections[0, 0, i, 3:7] * np.array([w, h, w, h])
+                boxes.append(tuple(box.astype("int")))
+    else:
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        faces = face_detector.detectMultiScale(
+            gray,
+            scaleFactor=1.1,
+            minNeighbors=5,
+            minSize=(40, 40),
+        )
+        for (x, y, fw, fh) in faces:
+            boxes.append((x, y, x + fw, y + fh))
+
+    return boxes
+
+
 def process_frame(frame, face_conf_threshold=0.6, flip_horizontal=False):
     if flip_horizontal:
         frame = cv2.flip(frame, 1)
 
     h, w = frame.shape[:2]
-    blob = cv2.dnn.blobFromImage(
-        cv2.resize(frame, (300, 300)),
-        1.0,
-        (300, 300),
-        (104.0, 177.0, 123.0),
-    )
-    net.setInput(blob)
-    detections = net.forward()
+    boxes = detect_face_boxes(frame, face_conf_threshold=face_conf_threshold)
 
     results = []
 
-    for i in range(detections.shape[2]):
-        confidence = float(detections[0, 0, i, 2])
-        if confidence <= face_conf_threshold:
-            continue
-
-        box = detections[0, 0, i, 3:7] * np.array([w, h, w, h])
-        startX, startY, endX, endY = box.astype("int")
-
+    for (startX, startY, endX, endY) in boxes:
         # Clamp initial box to frame bounds
         startX, startY = max(0, startX), max(0, startY)
         endX, endY = min(w, endX), min(h, endY)
