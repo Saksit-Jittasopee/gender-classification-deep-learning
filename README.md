@@ -73,15 +73,11 @@ You need to install theses libraries to run this project:
 </ul>
 
 ```cmd
-pip install torch
-pip install numpy
-pip install opencv-python
-pip install matplotlib
-pip install streamlit
+pip install -r requirements.txt
 ```
 
 ## 📈 Accuracy & Loss
-The model achieved an accuracy more than 85% on the validation set after training for 5 epochs. The training and validation loss decreased steadily, indicating that the model was learning effectively. The training accuracy improved from around 72% in the first epoch to about 88% in the final epoch, while the training loss decreased from around 54% to 30%, and validation loss decreased from around 42% to 30%. These results suggest that the model is performing well on the gender classification task, although there may still be room for improvement with further tuning or additional data.
+The fine-tuned MobileNetV2 model was trained on OpenCV DNN face crops (matching inference) with class-balanced sampling and two-stage fine-tuning (4 warmup epochs + 12 fine-tuning epochs). It achieved **92.58% overall validation accuracy** and **92.50% balanced accuracy** (92.31% on Men, 92.70% on Women) with Test-Time Augmentation, and a validation loss of **0.2743**.
 
 ### Epoch Training Info
 <img src="images/epoch_info.png"></img>
